@@ -1,20 +1,64 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import React, {useState, useEffect} from 'react';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { Session } from '@supabase/supabase-js';
+import { supabase } from './src/lib/supabase';
+
+import AuthScreen from './src/screens/AuthScreen';
+import HomeSCreen from './src/screens/HomeScreen';
+import RegisterScreen from './src/screens/RegisterScreen';
+
+const Stack = createNativeStackNavigator();
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({data: {session} }) => {
+      setSession(session);
+      setLoading(false);
+    });
+    const {data: authListener} = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setSession(session);
+      }
+    );
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+  if (loading) {
+    return null; // veya bir yükleniyor ekranı
+  }
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <NavigationContainer>
+      <Stack.Navigator>
+        {session && session.user ? (
+          <Stack.Screen
+            name="Home"
+            component={HomeSCreen}
+            options={{ title: 'Harcamalarım' }}
+          />
+        ) : (
+          <>
+          <Stack.Screen
+            name="Auth"
+            component={AuthScreen}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="Register"
+            component={RegisterScreen}
+            options={{ title: 'kayıt ol' }}
+          />
+          </>
+          
+        )}
+      </Stack.Navigator>
+    </NavigationContainer>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+
