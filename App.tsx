@@ -1,48 +1,38 @@
-import React, {useState, useEffect} from 'react';
+import React, { Children } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Session } from '@supabase/supabase-js';
-import { supabase } from './src/lib/supabase';
 
+// 1. YENİ: Departman Yöneticimizi (AuthProvider) ve Kimliğimizi (useAuth) import et
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { TransactionsProvider } from './src/context/TransactionsContext';
+
+// Ekranları import et
 import AuthScreen from './src/screens/AuthScreen';
-import HomeSCreen from './src/screens/HomeScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
+import HomeScreen from './src/screens/HomeScreen';
 
 const Stack = createNativeStackNavigator();
 
-export default function App() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+// 2. YENİ: Ayrı bir 'AppNavigator' bileşeni oluşturduk.
+// Neden? Çünkü 'useAuth' kimliği, 'AuthProvider'ın *içinde* kullanılmak zorundadır.
+function AppNavigator() {
+  // 3. 'useAuth' kimliğimizi kullanarak merkezi arşivden 'session' verisini çektik
+  const { session } = useAuth();
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({data: {session} }) => {
-      setSession(session);
-      setLoading(false);
-    });
-    const {data: authListener} = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setSession(session);
-      }
-    );
-    return () => {
-      authListener.subscription.unsubscribe();
-    };
-  }, []);
-  if (loading) {
-    return null; // veya bir yükleniyor ekranı
-  }
-
+  // App.tsx'teki eski 'if (loading)' satırı artık yok, çünkü o işi AuthProvider yapıyor.
+  
   return (
-    <NavigationContainer>
-      <Stack.Navigator>
-        {session && session.user ? (
-          <Stack.Screen
-            name="Home"
-            component={HomeSCreen}
-            options={{ title: 'Harcamalarım' }}
-          />
-        ) : (
-          <>
+    <Stack.Navigator>
+      {session && session.user ? (
+        // Kullanıcı giriş yapmışsa
+        <Stack.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{ title: 'Harcamalarım' }}
+        />
+      ) : (
+        // Kullanıcı giriş yapmamışsa
+        <>
           <Stack.Screen
             name="Auth"
             component={AuthScreen}
@@ -51,14 +41,25 @@ export default function App() {
           <Stack.Screen
             name="Register"
             component={RegisterScreen}
-            options={{ title: 'kayıt ol' }}
+            options={{ title: 'Kayıt Ol' }}
           />
-          </>
-          
-        )}
-      </Stack.Navigator>
-    </NavigationContainer>
+        </>
+      )}
+    </Stack.Navigator>
   );
 }
 
-
+// 4. Ana App bileşeni artık TERTEMİZ ("aptal").
+// Tek işi, 'Vatandaşlık İşleri Dairesi' (AuthProvider) ile tüm uygulamayı sarmalamak.
+export default function App() {
+  return (
+    <AuthProvider>
+      {/* 2. Emlak/Vergi Dairesi (İçeride) */}
+      <TransactionsProvider>
+        <NavigationContainer>
+          <AppNavigator />
+        </NavigationContainer>
+      </TransactionsProvider>
+    </AuthProvider>
+  );
+}

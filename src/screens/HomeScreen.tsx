@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react'; // Artık useEffect/useCallback/useFocusEffect YOK
 import {
   View,
   Text,
@@ -6,146 +6,94 @@ import {
   Button,
   Alert,
   TextInput,
-  TouchableOpacity, // YENİ: Sil butonu için
-  StyleSheet, // YENİ: Kodun daha temiz görünmesi için
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator, // Yükleniyor göstergesi için
 } from 'react-native';
-import { supabase } from '../lib/supabase';
-import { TransactionWithCategory, Category } from '../types'; // YENİ: Category tipini de import et
-import { useFocusEffect } from '@react-navigation/native';
-import { Picker } from '@react-native-picker/picker'; // YENİ: Picker'ı import et
+import { Picker } from '@react-native-picker/picker';
+
+// 1. İKİ merkezi departmandan da kimlik (hook) alıyoruz
+import { useAuth } from '../context/AuthContext';
+import { useTransactions } from '../context/TransactionsContext';
+import { TransactionWithCategory } from '../types';
 
 export default function HomeScreen() {
-  const [transactions, setTransactions] = useState<TransactionWithCategory[]>([]);
-  const [loading, setLoading] = useState(false);
+  // 2. Departmanlardan tüm "akıllı" verileri ve fonksiyonları çekiyoruz
+  const { logout } = useAuth();
+  const {
+    transactions,
+    categories,
+    loading,
+    addTransaction,
+    deleteTransaction,
+    fetchTransactions, // Listeyi yenilemek için
+  } = useTransactions();
 
-  // Form için state'ler
+  // 3. SADECE formun geçici verileri için 'aptal' state'ler kaldı
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-
-  // --- YENİ State'ler ---
-  const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
-  // --- Bitiş ---
 
-  // Ekran her açıldığında verileri çek
-  useFocusEffect(
-    useCallback(() => {
-      fetchTransactions();
-      fetchCategories(); // YENİ: Kategorileri de çek
-    }, [])
-  );
-
-  // READ: Harcamaları çek (Mevcut fonksiyon)
-  const fetchTransactions = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*, categories ( id, name, type )')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      Alert.alert('Hata', error.message);
-    } else if (data) {
-      setTransactions(data as TransactionWithCategory[]);
+  // 4. KATEGORİLER GÜNCELLEMESİ
+  // Kategoriler yüklendiğinde 'selectedCategoryId' state'ini güncelle
+  // Bu, Picker'ın ilk kategoriyi seçmesini sağlar
+  React.useEffect(() => {
+    if (categories.length > 0 && selectedCategoryId === null) {
+      setSelectedCategoryId(categories[0].id);
     }
-    setLoading(false);
-  };
+  }, [categories, selectedCategoryId]);
 
-  // --- YENİ FONKSİYON: Kategorileri Çek ---
-  const fetchCategories = async () => {
-    const { data, error } = await supabase
-      .from('categories')
-      .select('*')
-      .eq('type', 'expense'); // Sadece 'harcama' tipi kategorileri getir
-
-    if (error) {
-      Alert.alert('Kategori Hatası', error.message);
-    } else if (data) {
-      setCategories(data);
-      // Kategoriler yüklendiğinde varsayılan olarak ilkini seç
-      if (data.length > 0) {
-        setSelectedCategoryId(data[0].id);
-      }
-    }
-  };
-  // --- Bitiş ---
-
-  // CREATE: Yeni harcama ekle (GÜNCELLENDİ)
-  const handleAddTransaction = async () => {
-    // YENİ: Kategori seçilmiş mi diye kontrol et
+  // 5. 'Ekle' fonksiyonu "aptallaştı"
+  const handleAddPress = async () => {
     if (!description || !amount || !selectedCategoryId) {
       Alert.alert('Eksik Bilgi', 'Açıklama, tutar ve kategori zorunludur.');
       return;
     }
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      Alert.alert('Hata', 'Kullanıcı bulunamadı.');
-      return;
-    }
-
-    const { error } = await supabase.from('transactions').insert({
-      description: description,
-      amount: parseFloat(amount),
-      user_id: user.id,
-      category_id: selectedCategoryId, // GÜNCELLENDİ: Artık hardcoded '1' değil
-    });
-
-    if (error) {
-      Alert.alert('Hata', error.message);
-    } else {
-      Alert.alert('Başarılı', 'Harcama eklendi!');
+    try {
+      // Sadece merkezi departmanı arıyoruz: "Hey, bu veriyi ekle!"
+      await addTransaction(
+        description,
+        parseFloat(amount),
+        selectedCategoryId
+      );
+      // Başarılıysa formu temizle
       setDescription('');
       setAmount('');
-      fetchTransactions(); // Listeyi yenile
+    } catch (error: any) {
+      Alert.alert('Hata', error.message); // Hata gelirse göster
     }
   };
 
-  // --- YENİ FONKSİYON: Harcamayı Sil ---
-  const handleDeleteTransaction = async (id: number) => {
-    // Önce kullanıcıya sor
+  // 6. 'Sil' fonksiyonu "aptallaştı"
+  const handleDeletePress = (id: number) => {
     Alert.alert(
       'Silmek istediğine emin misin?',
       'Bu işlem geri alınamaz.',
       [
-        {
-          text: 'İptal',
-          style: 'cancel',
-        },
+        { text: 'İptal', style: 'cancel' },
         {
           text: 'Sil',
           style: 'destructive',
           onPress: async () => {
-            // Veritabanından sil
-            const { error } = await supabase
-              .from('transactions')
-              .delete()
-              .eq('id', id);
-
-            if (error) {
+            try {
+              // Sadece merkezi departmanı arıyoruz: "Hey, bu ID'yi sil!"
+              await deleteTransaction(id);
+            } catch (error: any) {
               Alert.alert('Hata', error.message);
-            } else {
-              // Başarılıysa, state'den de sil (tekrar fetch etmeye gerek yok)
-              setTransactions((currentTransactions) =>
-                currentTransactions.filter((t) => t.id !== id)
-              );
-              Alert.alert('Başarılı', 'Harcama silindi.');
             }
           },
         },
       ]
     );
   };
-  // --- Bitiş ---
 
-  // Çıkış Fonksiyonu (Mevcut fonksiyon)
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-  };
-
-  // --- YENİ: FlatList'in her bir satırı için render fonksiyonu ---
-  // (Daha temiz olması için dışarı çıkardık)
-  const renderTransactionItem = ({ item }: { item: TransactionWithCategory }) => (
+  // 7. Render kısmı neredeyse aynı, sadece context'ten gelen verileri kullanıyor
+  const renderTransactionItem = ({
+    item,
+  }: {
+    item: TransactionWithCategory;
+  }) => (
     <View style={styles.itemContainer}>
       <View style={styles.itemInfo}>
         <Text style={styles.itemDescription}>{item.description}</Text>
@@ -156,17 +104,16 @@ export default function HomeScreen() {
       </View>
       <TouchableOpacity
         style={styles.deleteButton}
-        onPress={() => handleDeleteTransaction(item.id)}
+        onPress={() => handleDeletePress(item.id)}
       >
         <Text style={styles.deleteButtonText}>Sil</Text>
       </TouchableOpacity>
     </View>
   );
-  // --- Bitiş ---
 
   return (
     <View style={styles.container}>
-      {/* Yeni Harcama Formu (GÜNCELLENDİ) */}
+      {/* Yeni Harcama Formu */}
       <View style={styles.formContainer}>
         <TextInput
           placeholder="Açıklama (örn: Öğle Yemeği)"
@@ -181,8 +128,6 @@ export default function HomeScreen() {
           keyboardType="numeric"
           style={styles.input}
         />
-        
-        {/* --- YENİ: Kategori Seçici --- */}
         <View style={styles.pickerContainer}>
           <Picker
             selectedValue={selectedCategoryId}
@@ -197,30 +142,34 @@ export default function HomeScreen() {
             ))}
           </Picker>
         </View>
-        {/* --- Bitiş --- */}
-        
-        <Button title="Harcama Ekle" onPress={handleAddTransaction} />
+        <Button title="Harcama Ekle" onPress={handleAddPress} />
       </View>
 
-      {/* Harcama Listesi (GÜNCELLENDİ) */}
+      {/* Harcama Listesi */}
       <FlatList
         data={transactions}
-        refreshing={loading}
-        onRefresh={fetchTransactions}
         keyExtractor={(item) => item.id.toString()}
-        renderItem={renderTransactionItem} // YENİ: renderItem fonksiyonunu kullan
-        ListEmptyComponent={<Text>Henüz harcama yok.</Text>}
+        renderItem={renderTransactionItem}
+        refreshing={loading} // Yenileme durumunu context'ten al
+        onRefresh={fetchTransactions} // Yenileme fonksiyonunu context'ten al
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator size="large" style={{ marginTop: 20 }} />
+          ) : (
+            <Text>Henüz harcama yok.</Text>
+          )
+        }
       />
 
       {/* Çıkış Yap Butonu */}
       <View style={styles.logoutButton}>
-        <Button title="Çıkış Yap" color="red" onPress={handleLogout} />
+        <Button title="Çıkış Yap" color="red" onPress={logout} />
       </View>
     </View>
   );
 }
 
-// --- YENİ: StyleSheet ---
+// Stillerde değişiklik yok (kopyalayıp yapıştırabilirsiniz)
 const styles = StyleSheet.create({
   container: {
     flex: 1,
